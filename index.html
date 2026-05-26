@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>True3D-GP Viewer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #0f172a; font-family: monospace; color: white; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        .glass-panel { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(51, 65, 85, 0.8); box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5); }
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 12px; width: 12px; background: #0ea5e9; cursor: pointer; margin-top: -4px; box-shadow: 0 0 5px #0ea5e9; }
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 2px; background: #334155; }
+        input[type="checkbox"] { accent-color: #0ea5e9; width: 16px; height: 16px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <!-- Top-left status panel -->
+    <div class="absolute top-4 left-4 p-4 rounded glass-panel w-64 pointer-events-none">
+        <h1 class="text-sm font-bold mb-4 text-sky-400 border-b border-sky-900 pb-2 tracking-wider">3D GP Viewer</h1>
+        <div class="grid grid-cols-2 gap-y-3 gap-x-2">
+            <div>
+                <div class="text-[10px] text-gray-400 uppercase">Instances</div>
+                <div class="text-lg text-gray-100" id="stat-instances">3,000</div>
+            </div>
+            <div>
+                <div class="text-[10px] text-gray-400 uppercase">Occupancy</div>
+                <div class="text-lg text-gray-100" id="stat-occupancy">70.0%</div>
+            </div>
+            <div class="col-span-2">
+                <div class="text-[10px] text-gray-400 uppercase">Active Hybrid Bonds</div>
+                <div class="text-md text-emerald-400" id="stat-hb">0</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right-side analysis console -->
+    <div class="absolute top-4 right-4 p-4 rounded glass-panel w-80 flex flex-col gap-4 text-sm max-h-[90vh] overflow-y-auto">
+
+        <!-- Physical layer controls -->
+        <div class="border-b border-slate-700 pb-3">
+            <h2 class="text-xs text-sky-500 mb-2 uppercase tracking-wide">Physical Layout</h2>
+            
+            <div class="mb-3">
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-gray-400">Total Scale</span>
+                    <span id="slider-val" class="text-sky-300">3000</span>
+                </div>
+                <input type="range" id="ctrl-instances" min="1000" max="20000" step="1000" value="3000" 
+                       oninput="document.getElementById('slider-val').innerText = this.value"
+                       onchange="generateDataAndRender()">
+            </div>
+
+            <label class="flex items-center gap-2 mb-2 cursor-pointer hover:bg-slate-800 p-1 rounded">
+                <input type="checkbox" id="ctrl-show-inst" checked onchange="updateInstanceVisibility()">
+                <span class="text-gray-200">Show Instances (Cell & Macro)</span>
+            </label>
+            
+            <div class="pl-6 flex gap-4 text-xs">
+                <label class="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" id="ctrl-die0" checked onchange="updateInstanceVisibility()">
+                    <span class="text-slate-400">Die 0 (Bot)</span>
+                </label>
+                <label class="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" id="ctrl-die1" checked onchange="updateInstanceVisibility()">
+                    <span class="text-slate-400">Die 1 (Top)</span>
+                </label>
+            </div>
+        </div>
+
+        <!-- Field & gradient analysis -->
+        <div class="border-b border-slate-700 pb-3">
+            <h2 class="text-xs text-fuchsia-500 mb-2 uppercase tracking-wide">Fields & Gradients</h2>
+            
+            <label class="flex items-center gap-2 mb-2 cursor-pointer hover:bg-slate-800 p-1 rounded">
+                <input type="checkbox" id="ctrl-show-grid" onchange="toggleLayer('grid', this.checked)">
+                <span class="text-gray-200">Show Bin Grid (20x20)</span>
+            </label>
+
+            <label class="flex items-center gap-2 mb-2 cursor-pointer hover:bg-slate-800 p-1 rounded">
+                <input type="checkbox" id="ctrl-show-density" onchange="toggleLayer('density', this.checked)">
+                <span class="text-gray-200">Show Density Map</span>
+            </label>
+
+            <div class="mt-2">
+                <label class="block text-xs text-gray-400 mb-1">Force Vectors</label>
+                <select id="ctrl-force" class="w-full bg-slate-900 border border-slate-600 text-gray-200 rounded p-1 text-xs focus:border-fuchsia-500 outline-none" onchange="updateForces()">
+                    <option value="none">Hidden</option>
+                    <option value="wirelength">Wirelength ($\tau$)</option>
+                    <option value="density">Density (Congestion)</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Net connectivity analysis -->
+        <div>
+            <h2 class="text-xs text-emerald-500 mb-2 uppercase tracking-wide">Nets & Connectivity</h2>
+            
+            <label class="flex items-center gap-2 mb-2 cursor-pointer hover:bg-slate-800 p-1 rounded">
+                <input type="checkbox" id="ctrl-show-hb" checked onchange="toggleLayer('hb', this.checked)">
+                <span class="text-gray-200">Show Hybrid Bonds (Z=0.5)</span>
+            </label>
+
+            <label class="flex items-center gap-2 cursor-pointer hover:bg-slate-800 p-1 border border-emerald-800/50 bg-emerald-900/20 rounded">
+                <input type="checkbox" id="ctrl-interactive-net" onchange="clearNets()">
+                <span class="text-emerald-300 font-bold">Enable Interactive Net Selection</span>
+            </label>
+            <div class="text-[10px] text-slate-400 pl-6 mt-1 leading-tight">
+                Click any Instance in the 3D view to visualize its connections (Nets).
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const DIE_SIZE = 400;
+        const TARGET_OCCUPANCY = 0.70;
+        const Z_SEPARATION = 160; 
+        const INSTANCE_DEPTH = 2; 
+        const GRID_RES = 20;
+
+        let scene, camera, renderer, controls, raycaster, mouse;
+        
+        let instancedMesh;
+        let instancesData = [];
+        
+        let gridGroup = new THREE.Group();
+        let densityGroup = new THREE.Group();
+        let hbGroup = new THREE.Group();
+        let forceGroup = new THREE.Group();
+        let netGroup = new THREE.Group();
+
+        function init() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x0f172a, 0.0015);
+
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 3000);
+            camera.position.set(0, -500, 350); 
+            camera.up.set(0, 0, 1); 
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.target.set(0, 0, Z_SEPARATION / 2);
+
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene.add(ambientLight);
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(100, -200, 300);
+            scene.add(dirLight);
+
+            scene.add(gridGroup);
+            scene.add(densityGroup);
+            scene.add(hbGroup);
+            scene.add(forceGroup);
+            scene.add(netGroup);
+
+            createGridLayer();
+            createDensityLayer();
+            createHBLayer(); 
+
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('pointerdown', onPointerDown);
+
+            generateDataAndRender();
+            
+            gridGroup.visible = false;
+            densityGroup.visible = false;
+            
+            animate();
+        }
+
+        // --- Data Generation & Core Architecture ---
+        function generateDataAndRender() {
+            const count = parseInt(document.getElementById('ctrl-instances').value);
+            document.getElementById('stat-instances').innerText = count.toLocaleString();
+            
+            instancesData = [];
+            let totalRawArea = 0;
+            let hbCount = 0;
+
+            for (let i = 0; i < count; i++) {
+                let w = Math.pow(Math.random(), 5) * 40 + 2; 
+                let h = Math.pow(Math.random(), 5) * 40 + 2;
+                totalRawArea += (w * h);
+
+                let r = Math.random();
+                let fuzzy_z = r < 0.45 ? 0.0 : (r > 0.55 ? 1.0 : 0.5 + (Math.random()-0.5)*0.2);
+                if (fuzzy_z > 0.1 && fuzzy_z < 0.9) hbCount++;
+
+                let x = (Math.random() - 0.5) * DIE_SIZE;
+                let y = (Math.random() - 0.5) * DIE_SIZE;
+
+                // Simplified physical forces
+                let forces = {
+                    wirelength: new THREE.Vector3((Math.random()-0.5)*2, (Math.random()-0.5)*2, (Math.random()-0.5)*3),
+                    density: new THREE.Vector3((Math.random()-0.5)*5, (Math.random()-0.5)*5, 0)
+                };
+
+                // Generate virtual net topology: each Cell randomly connects to 2-4 other Cells
+                let connections = [];
+                const targetConnections = Math.floor(Math.random() * 3) + 2;
+                for(let k=0; k<targetConnections; k++) {
+                    connections.push(Math.floor(Math.random() * count));
+                }
+
+                instancesData.push({ id: i, w, h, x, y, fuzzy_z, forces, connections });
+            }
+
+            const targetTotalArea = (DIE_SIZE * DIE_SIZE * 2) * TARGET_OCCUPANCY;
+            const linearScale = Math.sqrt(targetTotalArea / totalRawArea);
+
+            for (let i = 0; i < count; i++) {
+                instancesData[i].w *= linearScale;
+                instancesData[i].h *= linearScale;
+            }
+
+            document.getElementById('stat-hb').innerText = hbCount.toLocaleString();
+
+            rebuildInstanceMesh();
+            updateForces();
+            clearNets();
+        }
+
+        function rebuildInstanceMesh() {
+            if (instancedMesh) { scene.remove(instancedMesh); instancedMesh.dispose(); }
+
+            const count = instancesData.length;
+            const geometry = new THREE.BoxGeometry(1, 1, 1);
+            const material = new THREE.MeshLambertMaterial({ color: 0xffffff });
+
+            instancedMesh = new THREE.InstancedMesh(geometry, material, count);
+            scene.add(instancedMesh);
+            
+            updateInstanceVisibility();
+        }
+
+        function updateInstanceVisibility() {
+            if(!instancedMesh) return;
+            
+            const showAll = document.getElementById('ctrl-show-inst').checked;
+            const showD0 = document.getElementById('ctrl-die0').checked;
+            const showD1 = document.getElementById('ctrl-die1').checked;
+            
+            instancedMesh.visible = showAll;
+            if(!showAll) return;
+
+            const dummy = new THREE.Object3D();
+            const color = new THREE.Color();
+            const cDie0 = new THREE.Color(0x1e40af); 
+            const cDie1 = new THREE.Color(0xb45309); 
+            const cFloat = new THREE.Color(0x9ca3af);
+
+            for (let i = 0; i < instancesData.length; i++) {
+                const d = instancesData[i];
+                let zPos = d.fuzzy_z * Z_SEPARATION;
+
+                if ((d.fuzzy_z < 0.5 && !showD0) || (d.fuzzy_z >= 0.5 && !showD1)) {
+                    dummy.scale.set(0,0,0);
+                } else {
+                    dummy.scale.set(d.w, d.h, INSTANCE_DEPTH);
+                }
+
+                dummy.position.set(d.x, d.y, zPos);
+                dummy.updateMatrix();
+                instancedMesh.setMatrixAt(i, dummy.matrix);
+
+                if(d.fuzzy_z <= 0.1) color.copy(cDie0);
+                else if(d.fuzzy_z >= 0.9) color.copy(cDie1);
+                else color.copy(cFloat);
+                
+                instancedMesh.setColorAt(i, color);
+            }
+            instancedMesh.instanceMatrix.needsUpdate = true;
+            instancedMesh.instanceColor.needsUpdate = true;
+            // Restore opacity
+            instancedMesh.material.transparent = false;
+            instancedMesh.material.opacity = 1.0;
+        }
+
+        // --- Interactive System: Precise Click-to-Net ---
+        function onPointerDown(event) {
+            // Only respond to picking when interactive mode is enabled
+            if (!document.getElementById('ctrl-interactive-net').checked || !instancedMesh.visible) return;
+
+            // Convert mouse coordinates to normalized device coordinates
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObject(instancedMesh);
+
+            if (intersects.length > 0) {
+                const instanceId = intersects[0].instanceId;
+                drawNetsForInstance(instanceId);
+            } else {
+                clearNets();
+            }
+        }
+
+        function drawNetsForInstance(instanceId) {
+            clearNets();
+            
+            const source = instancesData[instanceId];
+            if(!source) return;
+
+            // Dim background to highlight connections
+            instancedMesh.material.transparent = true;
+            instancedMesh.material.opacity = 0.2;
+
+            const lineMat = new THREE.LineBasicMaterial({ color: 0x10b981, linewidth: 2 });
+            const srcPos = new THREE.Vector3(source.x, source.y, source.fuzzy_z * Z_SEPARATION);
+
+            source.connections.forEach(targetId => {
+                const target = instancesData[targetId];
+                if(target) {
+                    const tgtPos = new THREE.Vector3(target.x, target.y, target.fuzzy_z * Z_SEPARATION);
+                    
+                    const points = [srcPos];
+                    // If cross-layer, add intermediate via point for clear 3D routing
+                    if (Math.abs(source.fuzzy_z - target.fuzzy_z) > 0.5) {
+                        points.push(new THREE.Vector3(tgtPos.x, tgtPos.y, srcPos.z));
+                    }
+                    points.push(tgtPos);
+
+                    const geo = new THREE.BufferGeometry().setFromPoints(points);
+                    const line = new THREE.Line(geo, lineMat);
+                    netGroup.add(line);
+                }
+            });
+
+            // Highlight selected source with a slightly larger wireframe box
+            const highlightGeo = new THREE.BoxGeometry(source.w + 1, source.h + 1, INSTANCE_DEPTH + 1);
+            const highlightMat = new THREE.MeshBasicMaterial({ color: 0x10b981, wireframe: true });
+            const highlightMesh = new THREE.Mesh(highlightGeo, highlightMat);
+            highlightMesh.position.copy(srcPos);
+            netGroup.add(highlightMesh);
+        }
+
+        function clearNets() {
+            while(netGroup.children.length > 0) {
+                const child = netGroup.children[0];
+                if(child.geometry) child.geometry.dispose();
+                if(child.material) child.material.dispose();
+                netGroup.remove(child);
+            }
+            if(instancedMesh) {
+                instancedMesh.material.transparent = false;
+                instancedMesh.material.opacity = 1.0;
+            }
+        }
+
+        // --- Helper Layers ---
+        function createGridLayer() {
+            const buildGrid = (z, color) => {
+                const grid = new THREE.GridHelper(DIE_SIZE, GRID_RES, color, 0x334155);
+                grid.rotation.x = Math.PI / 2;
+                grid.position.z = z;
+                gridGroup.add(grid);
+            };
+            buildGrid(0, 0x3b82f6);
+            buildGrid(Z_SEPARATION, 0xf59e0b);
+        }
+
+        function createDensityLayer() {
+            const buildPlane = (z) => {
+                const geo = new THREE.PlaneGeometry(DIE_SIZE, DIE_SIZE, GRID_RES, GRID_RES);
+                const colors = [];
+                for(let i=0; i<geo.attributes.position.count; i++) {
+                    const r = Math.random();
+                    colors.push(r, r*0.2, 1-r); 
+                }
+                geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+                const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.3, depthWrite: false });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.z = z;
+                densityGroup.add(mesh);
+            };
+            buildPlane(0);
+            buildPlane(Z_SEPARATION);
+        }
+
+        function createHBLayer() {
+            const zMid = Z_SEPARATION / 2;
+            const geoPlane = new THREE.PlaneGeometry(DIE_SIZE, DIE_SIZE);
+            const matPlane = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite:false });
+            const plane = new THREE.Mesh(geoPlane, matPlane);
+            plane.position.z = zMid;
+            hbGroup.add(plane);
+
+            const count = 500;
+            const geoCyl = new THREE.CylinderGeometry(1.5, 1.5, 8, 8);
+            geoCyl.rotateX(Math.PI/2); 
+            const matCyl = new THREE.MeshPhongMaterial({ color: 0x34d399 });
+            const hbInstMesh = new THREE.InstancedMesh(geoCyl, matCyl, count);
+            const dummy = new THREE.Object3D();
+            for(let i=0; i<count; i++) {
+                dummy.position.set((Math.random()-0.5)*DIE_SIZE, (Math.random()-0.5)*DIE_SIZE, zMid);
+                dummy.updateMatrix();
+                hbInstMesh.setMatrixAt(i, dummy.matrix);
+            }
+            hbGroup.add(hbInstMesh);
+        }
+
+        function toggleLayer(layerName, isVisible) {
+            if(layerName === 'grid') gridGroup.visible = isVisible;
+            if(layerName === 'density') densityGroup.visible = isVisible;
+            if(layerName === 'hb') hbGroup.visible = isVisible;
+        }
+
+        function updateForces() {
+            while(forceGroup.children.length > 0) { forceGroup.remove(forceGroup.children[0]); }
+            const mode = document.getElementById('ctrl-force').value;
+            if(mode === 'none') return;
+
+            const sampleLimit = Math.min(150, instancesData.length);
+            for(let i=0; i<sampleLimit; i++) {
+                const d = instancesData[i];
+                let vec = new THREE.Vector3();
+                if(mode === 'wirelength') vec.copy(d.forces.wirelength);
+                else if(mode === 'density') vec.copy(d.forces.density);
+
+                const length = vec.length();
+                if(length < 0.1) continue;
+                vec.normalize();
+                
+                const color = new THREE.Color(Math.abs(vec.x), Math.abs(vec.y), Math.abs(vec.z)*1.5);
+                const zPos = d.fuzzy_z * Z_SEPARATION;
+                const origin = new THREE.Vector3(d.x, d.y, zPos);
+                
+                const arrow = new THREE.ArrowHelper(vec, origin, length * 5 + 5, color.getHex(), 3, 2);
+                forceGroup.add(arrow);
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+</html>
