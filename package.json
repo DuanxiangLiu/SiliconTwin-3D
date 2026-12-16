@@ -1,0 +1,21 @@
+{
+  "name": "true3d-gp-viewer",
+  "version": "3.2.0",
+  "private": true,
+  "description": "SiliconTwin 3D — Interactive 2D vs True 3D IC Global Placement Comparative Workbench",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}
