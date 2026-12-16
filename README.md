@@ -1,4 +1,4 @@
-# SiliconTwin 3D (`True3D-GP-Viewer`)
+# SiliconTwin 3D
 
 An interactive, browser-native **2D vs. True 3D IC Global Placement Comparative Workbench** built with TypeScript, Vite, and Three.js.
 
@@ -6,10 +6,12 @@ Explore the same netlist in one plane and on two stacked dies. Press Space to pl
 
 > **Demo scope** · Built-in examples use seeded synthetic nets and generated placement snapshots. Playback interpolates stages. Paths and congestion are illustrative estimates, not signoff timing, routed data or a production solver trace. The smaller footprint is a design assumption. Imported JSON stays in your browser.
 
-- **Live Demo:** https://duanxiangliu.github.io/True3D-GP-Viewer/
+- **Live Demo:** https://duanxiangliu.github.io/SiliconTwin-3D/
 - **Companion Benchmarking Tool:** [AlgoBench](https://github.com/DuanxiangLiu/AlgoBench) (Statistical & Pareto Evaluation Platform)
 
 ---
+
+![SiliconTwin 3D showing a synthetic netlist in paired planar and stacked views](preview.png)
 
 ## Key Capabilities
 
@@ -47,7 +49,7 @@ To keep the web workbench zero-install and deterministic while avoiding misleadi
 Clean three-layer decoupling (`core` / `renderer` / `ui`) with zero framework overhead in the WebGL frame loop:
 
 ```text
-True3D-GP-Viewer/
+SiliconTwin-3D/
 ├── src/
 │   ├── core/                # Pure TypeScript (zero DOM / Three.js dependency)
 │   │   ├── types.ts         # SoA Float32Array buffers, Netlist & Export Schema
